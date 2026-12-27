@@ -1,0 +1,964 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SAP S/4HANA 1909 → 2020 Upgrade Simulator (SUM 2.0 SP09 nZDM)</title>
+<style>
+  :root {
+    --sap-navy: #1f3864;
+    --sap-blue: #2f5597;
+    --sap-accent: #0a6ed1;
+    --sap-bg: #f3f5f8;
+    --card-bg: #ffffff;
+    --border: #d9e0e8;
+    --text: #1d2d3e;
+    --muted: #5b6b7c;
+    --ok: #107e3e;
+    --ok-bg: #e6f4ea;
+    --warn: #b95000;
+    --warn-bg: #fff4e5;
+    --err: #bb0000;
+    --err-bg: #fdeaea;
+    --term-bg: #0f172a;
+    --term-fg: #e2e8f0;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif;
+    background: var(--sap-bg);
+    color: var(--text);
+    line-height: 1.45;
+  }
+  header {
+    background: linear-gradient(135deg, var(--sap-navy), var(--sap-blue));
+    color: #fff;
+    padding: 14px 22px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    box-shadow: 0 2px 8px rgba(0,0,0,.15);
+  }
+  header h1 { margin: 0; font-size: 1.15rem; font-weight: 700; }
+  header .sub { font-size: 0.8rem; opacity: .88; margin-top: 2px; }
+  .header-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 10px; border-radius: 999px; font-size: 0.76rem; font-weight: 600;
+    background: rgba(255,255,255,0.16); color: #fff; border: 1px solid rgba(255,255,255,0.28);
+  }
+  .badge.state-online { background: #107e3e; border-color: #34d399; }
+  .badge.state-freeze { background: #b95000; border-color: #fbbf24; }
+  .badge.state-downtime { background: #bb0000; border-color: #f87171; }
+  .badge.state-upgraded { background: #0a6ed1; border-color: #93c5fd; }
+
+  button {
+    cursor: pointer; border: 1px solid transparent; border-radius: 6px;
+    font-family: inherit; font-size: 0.84rem; font-weight: 600; padding: 7px 13px;
+    transition: all .15s ease;
+  }
+  .btn-primary { background: var(--sap-accent); color: #fff; }
+  .btn-primary:hover:not(:disabled) { background: #085caf; }
+  .btn-secondary { background: #fff; color: var(--sap-navy); border-color: var(--border); }
+  .btn-secondary:hover:not(:disabled) { background: #eef3f9; }
+  .btn-ghost { background: rgba(255,255,255,.15); color: #fff; border-color: rgba(255,255,255,.3); }
+  .btn-ghost:hover { background: rgba(255,255,255,.25); }
+  .btn-danger { background: var(--err); color: #fff; }
+  .btn-ok { background: var(--ok); color: #fff; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .layout {
+    max-width: 1400px; margin: 16px auto; padding: 0 16px;
+    display: grid; grid-template-columns: 310px 1fr; gap: 16px;
+  }
+  @media (max-width: 980px) { .layout { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--card-bg); border: 1px solid var(--border);
+    border-radius: 10px; box-shadow: 0 1px 4px rgba(15,23,42,.05);
+    overflow: hidden;
+  }
+  .card-header {
+    padding: 11px 15px; background: #f8fafc; border-bottom: 1px solid var(--border);
+    font-weight: 700; font-size: 0.9rem; color: var(--sap-navy);
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .card-body { padding: 14px 15px; }
+
+  /* Sidebar Phases */
+  .phase-item {
+    border: 1px solid var(--border); border-radius: 8px; padding: 10px 11px;
+    margin-bottom: 9px; cursor: pointer; transition: all .15s;
+  }
+  .phase-item:hover { border-color: var(--sap-accent); background: #f7fbff; }
+  .phase-item.active { border-color: var(--sap-accent); background: #ebf4ff; box-shadow: inset 3px 0 0 var(--sap-accent); }
+  .phase-title { font-size: 0.84rem; font-weight: 700; display: flex; justify-content: space-between; }
+  .phase-meta { font-size: 0.74rem; color: var(--muted); margin-top: 3px; display: flex; justify-content: space-between; }
+  .progress-bar { height: 7px; background: #e2e8f0; border-radius: 999px; overflow: hidden; margin-top: 6px; }
+  .progress-fill { height: 100%; background: var(--sap-accent); width: 0%; transition: width .3s ease; }
+  .progress-fill.done { background: var(--ok); }
+
+  /* Main Workspace */
+  .workspace-top {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 14px;
+  }
+  @media (max-width: 720px) { .workspace-top { grid-template-columns: repeat(2, 1fr); } }
+  .kpi {
+    background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;
+  }
+  .kpi .label { font-size: 0.72rem; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
+  .kpi .val { font-size: 1.05rem; font-weight: 700; color: var(--sap-navy); margin-top: 2px; }
+
+  .step-banner {
+    background: #ebf3fc; border: 1px solid #c5dcf5; border-radius: 8px;
+    padding: 12px 14px; margin-bottom: 14px;
+  }
+  .step-id {
+    display: inline-block; background: var(--sap-navy); color: #fff;
+    font-size: 0.74rem; font-weight: 700; padding: 2px 8px; border-radius: 4px; margin-right: 8px;
+  }
+  .step-phase-tag {
+    display: inline-block; background: #d9e1f2; color: var(--sap-navy);
+    font-size: 0.74rem; font-weight: 700; padding: 2px 8px; border-radius: 4px;
+  }
+  .step-title { font-size: 1.08rem; font-weight: 700; margin: 7px 0 4px; color: var(--sap-navy); }
+  .step-desc { font-size: 0.88rem; color: #2b3a4a; margin: 0; }
+
+  .sim-box {
+    border: 1px solid var(--border); border-radius: 8px; margin-bottom: 14px; overflow: hidden;
+  }
+  .sim-box-head {
+    background: #1e293b; color: #e2e8f0; padding: 8px 12px;
+    font-size: 0.78rem; font-weight: 600; display: flex; justify-content: space-between;
+  }
+  .terminal {
+    background: var(--term-bg); color: var(--term-fg);
+    font-family: Consolas, "Cascadia Code", monospace; font-size: 0.81rem;
+    padding: 12px; white-space: pre-wrap; max-height: 230px; overflow-y: auto;
+  }
+  .sap-screen {
+    background: #f9fbfd; padding: 14px; font-size: 0.85rem;
+  }
+  .form-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px;
+    margin-top: 8px;
+  }
+  .field label { display: block; font-size: 0.74rem; font-weight: 700; color: var(--muted); margin-bottom: 3px; }
+  .field input, .field select {
+    width: 100%; padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 5px;
+    font-size: 0.83rem; background: #fff;
+  }
+
+  .incident-box {
+    border: 2px solid var(--err); background: var(--err-bg); border-radius: 8px;
+    padding: 13px; margin-bottom: 14px;
+  }
+  .incident-box h4 { margin: 0 0 6px; color: var(--err); font-size: 0.92rem; }
+  .option-btn {
+    display: block; width: 100%; text-align: left; margin-top: 7px;
+    background: #fff; border: 1px solid #d1d5db; color: var(--text); padding: 9px 11px;
+    font-weight: 500; font-size: 0.83rem;
+  }
+  .option-btn:hover { border-color: var(--sap-accent); background: #f0f7ff; }
+  .option-btn.correct { border-color: var(--ok); background: var(--ok-bg); color: var(--ok); font-weight: 700; }
+  .option-btn.wrong { border-color: var(--err); background: #fee2e2; color: var(--err); }
+
+  .hint-box {
+    background: var(--warn-bg); border: 1px solid #fbd38d; color: #7c3a00;
+    border-radius: 7px; padding: 9px 12px; font-size: 0.81rem; margin-bottom: 12px;
+  }
+  .feedback-ok {
+    background: var(--ok-bg); border: 1px solid #86efac; color: var(--ok);
+    border-radius: 7px; padding: 9px 12px; font-size: 0.82rem; font-weight: 600; margin-top: 10px;
+  }
+  .feedback-err {
+    background: var(--err-bg); border: 1px solid #fca5a5; color: var(--err);
+    border-radius: 7px; padding: 9px 12px; font-size: 0.82rem; font-weight: 600; margin-top: 10px;
+  }
+
+  .actions-bar {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
+    padding-top: 10px; border-top: 1px solid var(--border);
+  }
+
+  .log-panel {
+    background: #0b1120; color: #cbd5e1; font-family: Consolas, monospace;
+    font-size: 0.76rem; padding: 10px 12px; height: 165px; overflow-y: auto;
+  }
+  .log-line { margin-bottom: 3px; }
+  .log-ok { color: #4ade80; }
+  .log-err { color: #f87171; }
+  .log-info { color: #60a5fa; }
+  .log-warn { color: #fbbf24; }
+
+  /* Tabs & Modal Drawer */
+  .tabs { display: flex; gap: 6px; margin-bottom: 12px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+  .tab-btn { background: transparent; color: var(--muted); padding: 5px 10px; }
+  .tab-btn.active { background: var(--sap-navy); color: #fff; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 0.79rem; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+  th { background: #f1f5f9; color: var(--sap-navy); font-weight: 700; position: sticky; top: 0; }
+  .table-wrap { max-height: 360px; overflow-y: auto; border: 1px solid var(--border); border-radius: 6px; }
+  .pill { padding: 2px 7px; border-radius: 999px; font-size: 0.7rem; font-weight: 700; }
+  .pill-done { background: var(--ok-bg); color: var(--ok); }
+  .pill-curr { background: #dbeafe; color: var(--sap-accent); }
+  .pill-todo { background: #e2e8f0; color: #475569; }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>SAP S/4HANA 1909 → 2020 Interactive Upgrade Simulator</h1>
+    <div class="sub">System: <strong>BES</strong> | Strategy: <strong>SUM 2.0 SP09 (nZDM)</strong> | OS/DB: Linux x86_64 / SAP HANA 2.0 | Kernel 7.81</div>
+  </div>
+  <div class="header-controls">
+    <span id="sysStateBadge" class="badge state-online">SYSTEM: ONLINE (1909 SPS02)</span>
+    <button id="modeBtn" class="btn-ghost" onclick="toggleMode()">Mode: Guided Learning</button>
+    <button class="btn-ghost" onclick="resetSim()">Reset Simulation</button>
+  </div>
+</header>
+
+<div class="layout">
+  <!-- LEFT SIDEBAR -->
+  <aside>
+    <div class="card">
+      <div class="card-header">
+        <span>Upgrade Readiness Tracker</span>
+        <span id="overallPct" style="color:var(--sap-accent)">0%</span>
+      </div>
+      <div class="card-body">
+        <div style="font-size:0.75rem;color:var(--muted);margin-bottom:10px;">
+          Tracks all <strong>72</strong> workbook tasks across 4 phases (corrected from 70 in sheet formula).
+        </div>
+        <div id="phaseList"></div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:14px;">
+      <div class="card-header">Quick Landscape Parameters</div>
+      <div class="card-body" style="font-size:0.78rem;">
+        <div><strong>SID / Host:</strong> BES / s4hana_BES_03</div>
+        <div><strong>Shadow Inst:</strong> 06 (nZDM)</div>
+        <div><strong>Media Dir:</strong> <code>/media/S4HANA2020/</code></div>
+        <div><strong>Stack XML:</strong> <code>MP_Stack_1001069447...xml</code></div>
+        <div><strong>Add-on Removal:</strong> LOGS4H (UI Logging 1811)</div>
+        <div><strong>Parallelism:</strong> ABAP 15/15 | SQL 8/12 | R3trans 10/10 | R3load 20/40</div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- MAIN WORKSPACE -->
+  <main>
+    <div class="workspace-top">
+      <div class="kpi"><div class="label">Overall Tasks</div><div class="val" id="kpiTasks">0 / 72</div></div>
+      <div class="kpi"><div class="label">SUM Progress</div><div class="val" id="kpiSum">0%</div></div>
+      <div class="kpi"><div class="label">Incidents Solved</div><div class="val" id="kpiIncidents">0 / 6</div></div>
+      <div class="kpi"><div class="label">Simulated Downtime</div><div class="val" id="kpiDowntime">0h 00m</div></div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="tabs" style="margin:0;border:none;padding:0;">
+          <button class="tab-btn active" onclick="switchTab('sim', this)">Interactive Simulator</button>
+          <button class="tab-btn" onclick="switchTab('tasks', this)">All 72 Runbook Tasks</button>
+          <button class="tab-btn" onclick="switchTab('notes', this)">SAP Notes & Tuning (20)</button>
+        </div>
+      </div>
+
+      <!-- TAB 1: SIMULATOR -->
+      <div id="tab-sim" class="card-body">
+        <div id="simContent"></div>
+      </div>
+
+      <!-- TAB 2: ALL TASKS -->
+      <div id="tab-tasks" class="card-body" style="display:none;">
+        <div style="margin-bottom:8px;font-size:0.8rem;color:var(--muted);">
+          Click any milestone stage in the simulator or inspect status of all 72 workbook items below:
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>ID</th><th>Phase</th><th>Activity</th><th>T-Code / Note / Ref</th><th>Status</th></tr>
+            </thead>
+            <tbody id="allTasksBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- TAB 3: SAP NOTES -->
+      <div id="tab-notes" class="card-body" style="display:none;">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>SAP Note</th><th>Phase / Topic</th><th>Description / Purpose</th><th>Mandatory?</th><th>Guide</th></tr>
+            </thead>
+            <tbody id="notesBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- LIVE CONSOLE LOG -->
+    <div class="card" style="margin-top:14px;">
+      <div class="card-header">
+        <span>Live Execution &amp; CHECKS.LOG Console</span>
+        <span style="font-size:0.74rem;color:var(--muted);">Real-time upgrade audit trail</span>
+      </div>
+      <div id="logPanel" class="log-panel"></div>
+    </div>
+  </main>
+</div>
+
+<script>
+// ======================== WORKBOOK DATA (ALL 72 TASKS) ========================
+const PHASES = [
+  { id: 'pre', name: '1. Pre-Upgrade & SI Checks', total: 14 },
+  { id: 'mp',  name: '2. Maintenance Planner & Stack', total: 11 },
+  { id: 'sum', name: '3. SUM 2.0 Technical Upgrade', total: 36 },
+  { id: 'post',name: '4. Post-Upgrade Activities', total: 11 }
+];
+
+const ALL_TASKS = [
+  // Phase 1 (14)
+  { id:'PRE-01', phase:'pre', title:'Evaluate PAM for S/4HANA 2020 OS/DB compatibility', ref:'https://support.sap.com/PAM' },
+  { id:'PRE-02', phase:'pre', title:'Execute Simplification Item (SI) Checks & resolve red items', ref:'Report /SDF/RC_START_CHECK' },
+  { id:'PRE-03', phase:'pre', title:'Run Custom Code checks for S/4HANA 2020 effort', ref:'ATC / SYCM' },
+  { id:'PRE-04', phase:'pre', title:'Review Release Info & Restriction Notes', ref:'SAP Note 2884313, 2943206' },
+  { id:'PRE-05', phase:'pre', title:'Review SUM 2.0 SP09 Central Note [lmt_021]', ref:'SAP Note 2882379' },
+  { id:'PRE-06', phase:'pre', title:'Review app prep, ledger correction & NSDM verification notes', ref:'Notes 2924833, 2941945, 2952823' },
+  { id:'PRE-07', phase:'pre', title:'Apply Plug-in Class note for LOGS4H add-on removal', ref:'Notes 2672266, 2860461, 2873078' },
+  { id:'PRE-08', phase:'pre', title:'Take full backup of /usr/sap & SAP HANA DB', ref:'HDB / OS Backup' },
+  { id:'PRE-09', phase:'pre', title:'Collect DDIC (000), SYSTEM, SAPABAP1 & <sid>adm passwords', ref:'Password Vault' },
+  { id:'PRE-10', phase:'pre', title:'Co-locate download archives and Stack XML in /media/S4HANA2020/', ref:'/media/S4HANA2020/' },
+  { id:'PRE-11', phase:'pre', title:'Verify zero failed update requests in SM13', ref:'SM13' },
+  { id:'PRE-12', phase:'pre', title:'Verify no inactive ABAP objects exist', ref:'SE80 / SE11' },
+  { id:'PRE-13', phase:'pre', title:'Release all open transport requests', ref:'SE09 / SE10 / STMS' },
+  { id:'PRE-14', phase:'pre', title:'Verify SDM_USER & SAP_SDM_EXECUTOR_ONLINE_MIGR (nZDM)', ref:'SDM_MON / Note 2691264' },
+  // Phase 2 (11)
+  { id:'MP-01', phase:'mp', title:'Logon to SAP Maintenance Planner portal', ref:'apps.support.sap.com/sap/support/mp' },
+  { id:'MP-02', phase:'mp', title:'Select system BES (1909), verify green status, click Plan', ref:'BES (SAP S/4HANA 1909)' },
+  { id:'MP-03', phase:'mp', title:'Plan an SAP S/4HANA Upgrade -> SAP S/4HANA 2020', ref:'SAP S/4HANA 2020' },
+  { id:'MP-04', phase:'mp', title:'Confirm Target Software Details (Fiori FES 2020, ISS)', ref:'Initial Shipment Stack' },
+  { id:'MP-05', phase:'mp', title:'Decide add-on handling: Uninstall LOGS4H (UI Logging 1811)', ref:'Notes 2672266, 2860461, 2873078' },
+  { id:'MP-06', phase:'mp', title:'Select OS/DB dependent files (Linux x86_64 Kernel 7.81, SUM 2.0)', ref:'Kernel 7.81, APL 4, IGS 7.81' },
+  { id:'MP-07', phase:'mp', title:'Select Stack Dependent & Independent Files', ref:'OS_DB, ABAP, NON-ABAP, Fiori' },
+  { id:'MP-08', phase:'mp', title:'Download Stack XML configuration file', ref:'MP_Stack_1001069447_20201116_.xml' },
+  { id:'MP-09', phase:'mp', title:'Push 102 calculated objects to Download Basket', ref:'102 objects queued' },
+  { id:'MP-10', phase:'mp', title:'Review Maintenance Plan PDF (1001069447) & Set Complete', ref:'Maintenance Plan PDF' },
+  { id:'MP-11', phase:'mp', title:'Download all queued files via SAP Download Manager', ref:'/media/S4HANA2020/' },
+  // Phase 3 (36)
+  { id:'SUM-01', phase:'sum', title:'Copy & extract SUM20SP09_1-80002456.SAR with SAPCAR', ref:'SAPCAR -xvf' },
+  { id:'SUM-02', phase:'sum', title:'Register SUM with SAP Host Agent (root)', ref:'./SUMSTART confighostagent' },
+  { id:'SUM-03', phase:'sum', title:'Launch SUM SL UI in browser (port 1128) as besadm', ref:'http://<host>:1128/lmsl/sumabap/BES/doc/sluigui' },
+  { id:'SUM-04', phase:'sum', title:'SELECT_ROADMAP: Load Stack XML path', ref:'MP_Stack_1001069447_20201116_.xml' },
+  { id:'SUM-05', phase:'sum', title:'SELECT_ROADMAP: Choose Downtime-optimized (nZDM)', ref:'Near-Zero Downtime Maintenance' },
+  { id:'SUM-06', phase:'sum', title:'Configure CRL check & expert mode', ref:'https://tcs.mysap.com/crl/crlbag.p7s' },
+  { id:'SUM-07', phase:'sum', title:'PREP_EXTRACT/SUMASK: Enter DDIC, SYSTEM, SAPABAP1 passwords', ref:'Extraction' },
+  { id:'SUM-08', phase:'sum', title:'SPAMCHK_INI: Update SPAM v76 (fix unsigned manifest error)', ref:'SAP Note 2687814 Action 3' },
+  { id:'SUM-09', phase:'sum', title:'IGS Watchdog health check (fix GRAY/Stopped status)', ref:'SAP Note 1936475' },
+  { id:'SUM-10', phase:'sum', title:'PREP_INIT/DBCHK_INI: Confirm MCOD schema detection', ref:'Configured: Yes | >1 sys: No' },
+  { id:'SUM-11', phase:'sum', title:'Review CHECKS.LOG & complete Extraction', ref:'CHECKS.LOG' },
+  { id:'SUM-12', phase:'sum', title:'INITSUBST: Decide DB archiving mode (unchecked for test)', ref:'Configuration' },
+  { id:'SUM-13', phase:'sum', title:'INITSUBST: Set parallel processes (15/15, 8/12, 10/10, 20/40)', ref:'ABAP/SQL/R3trans/R3load' },
+  { id:'SUM-14', phase:'sum', title:'Select Batch Host s4hana_BES_03 (20 batch) & manual SGEN', ref:'Configuration' },
+  { id:'SUM-15', phase:'sum', title:'SAVE_VAR_CHK: Auto save/restore report variants', ref:'SAP Note 1696821' },
+  { id:'SUM-16', phase:'sum', title:'LANG_SELECT: Confirm EN, DE language archives', ref:'/usr/sap/BES/SUM/abap/tmp/lang/' },
+  { id:'SUM-17', phase:'sum', title:'CHECK_SDMI_USERS: Allow SUM to create SDM technical users', ref:'SAP Note 2664638' },
+  { id:'SUM-18', phase:'sum', title:'IS_INST/UNINSTALL: Acknowledge LOGS4H 100 uninstall note', ref:'SAP Note 2860461' },
+  { id:'SUM-19', phase:'sum', title:'BIND_PATCH: Verify SAP_BASIS 755 & SAP_UI 755 target levels', ref:'Stack XML match' },
+  { id:'SUM-20', phase:'sum', title:'ADJUSTPRP: Provide SPDD/SPAU transports if available', ref:'umodauto.lst' },
+  { id:'SUM-21', phase:'sum', title:'INITSHD/SHDINST_CPY: Set Shadow Instance 06', ref:'Shadow Instance: 06' },
+  { id:'SUM-22', phase:'sum', title:'Configuration Complete (13%) - review CHECKS.LOG', ref:'13% complete' },
+  { id:'SUM-23', phase:'sum', title:'SPAU_FILL_LEVEL_DEC: Checks step complete (16%)', ref:'CHECKS.LOG' },
+  { id:'SUM-24', phase:'sum', title:'MAIN_INIT/REPACHK1: Resolve inactive customer objects (ZCL_TEST*)', ref:'Notes 538567 / 538167' },
+  { id:'SUM-25', phase:'sum', title:'EU_IMPORT_ALL: Import shadow tables (fix /IWFND/I_MED_SRH~~1)', ref:'SAP Note 2378526' },
+  { id:'SUM-26', phase:'sum', title:'REPACHK2: Lock development environment (23%)', ref:'Code Freeze' },
+  { id:'SUM-27', phase:'sum', title:'ACT_UPG (SPDD): Logon Shadow 06 & run SPDD adjustments', ref:'RSUPG_SPDD_RESET_CANDIDATES' },
+  { id:'SUM-28', phase:'sum', title:'ACT_UPG (Activation): Fix 71 ZZ1_* DDL errors & repeat', ref:'ACTUPG.ELG' },
+  { id:'SUM-29', phase:'sum', title:'DOWNCONF_DTTRANS: Stop Prod, wait nZDM replay 99%->100%', ref:'Change Recording & Replay' },
+  { id:'SUM-30', phase:'sum', title:'DOWNCONF_DTTRANS_BCK: Take full DB + SUM dir backup', ref:'Pre-Downtime Restore Point' },
+  { id:'SUM-31', phase:'sum', title:'STARTSAP_PUPG: Execution downtime (63%->89%) & log backup', ref:'Downtime' },
+  { id:'SUM-32', phase:'sum', title:'REFRESH_PROFILES: Fix PFL_UPLOAD_TO_DB rc=99 invalid chars', ref:'Profile cleanup' },
+  { id:'SUM-33', phase:'sum', title:'UPCONF: Technical downtime ends & system unlocks', ref:'End of Downtime' },
+  { id:'SUM-34', phase:'sum', title:'SPAUINFO: Run SPAU & SPAU_ENH (250 objects) & umodauto.lst', ref:'Postprocessing' },
+  { id:'SUM-35', phase:'sum', title:'REQ_UP_FINAL/FINISH: Confirm no TR imports running (98%)', ref:'Cleanup processing' },
+  { id:'SUM-36', phase:'sum', title:'EXIT/Cleanup: Capture UPGANA.XML & complete SUM (100%)', ref:'UPGANA.XML' },
+  // Phase 4 (11)
+  { id:'POST-01', phase:'post', title:'Apply application-specific follow-on SAP Notes', ref:'SAP Note 2924845' },
+  { id:'POST-02', phase:'post', title:'Apply S/4HANA 2020 FPS00 additional release info note', ref:'SAP Note 2912253' },
+  { id:'POST-03', phase:'post', title:'Revert /IWFND/I_MED_SRH~~1 index back to UNIQUE', ref:'HANA SQL (Note 2378526)' },
+  { id:'POST-04', phase:'post', title:'Schedule & run /UI5/APP_INDEX_CALCULATE', ref:'Fiori App Index' },
+  { id:'POST-05', phase:'post', title:'Schedule & run /UI2/GET_APP_DESCR_REMOTE', ref:'Fiori App Descriptors' },
+  { id:'POST-06', phase:'post', title:'Run /UI2/CHIP_SYNCHRONIZE_CACHE on FES', ref:'Fiori Cache Sync' },
+  { id:'POST-07', phase:'post', title:'Run /UI2/DELETE_CACHE_AFTER_IMP on FES', ref:'Fiori Cache Cleanup' },
+  { id:'POST-08', phase:'post', title:'Run SU25 to sync SU22 defaults into SU24', ref:'SU25 / SU22 / SU24' },
+  { id:'POST-09', phase:'post', title:'Review roles & obsolete transactions per SI List', ref:'PFCG / SI List' },
+  { id:'POST-10', phase:'post', title:'Release batch jobs (BTCTRNS2) & verify SDMI job (SDM_MON)', ref:'BTCTRNS2 / SDM_MON' },
+  { id:'POST-11', phase:'post', title:'Run manual SGEN & archive UPGANA.XML', ref:'SGEN / UPGANA.XML' }
+];
+
+const SAP_NOTES = [
+  ['2884313','Prerequisite','SAP S/4HANA 2020: Release Information','Yes','p. 11'],
+  ['2943206','Prerequisite','SAP S/4HANA 2020: Restriction Note','Yes','p. 11'],
+  ['2882379','SUM 2.0','Central Note - Software Update Manager 2.0 SP09 [lmt_021]','Yes','p. 11, 13'],
+  ['2924833','Prerequisite','S/4HANA 2020 - application specific notes in preparation phase','Yes','p. 11'],
+  ['2941945','Prerequisite','Correction of not supported version / ledger combinations','Conditional','p. 11'],
+  ['2952823','Performance','NSDM S4 Migration - Verification Phase performance improvement','Recommended','p. 11'],
+  ['2691264','nZDM / SDMI','SDM: Unfinished uptime migrations exist before upgrade starts','If nZDM used','p. 11'],
+  ['2672266','Add-on','Release strategy & Maintenance Info for ABAP add-on LOGS4H','If uninstalling','p. 8'],
+  ['2860461','Add-on','Uninstalling LOGS4H','If uninstalling','p. 8, 18'],
+  ['2873078','Add-on','Plug-in Class to uninstall LOGS4H Add-on','If uninstalling','p. 8'],
+  ['1759080','SUM Strategy','Customer Transport Integration in SUM','Optional','p. 13'],
+  ['2687814','Troubleshooting','No signed manifest existing for OCS Package in SPAM/SAINT (Action 3)','If error occurs','p. 14'],
+  ['1936475','Troubleshooting','igswd_mt IGS Watchdog GRAY Stopped','If error occurs','p. 14'],
+  ['1696821','Configuration','Save and restore variants automatically during SUM','Recommended','p. 17'],
+  ['2664638','nZDM / SDMI','Technical users for Silent Data Migration Infrastructure','Yes (nZDM)','p. 18'],
+  ['538567','Troubleshooting','Handling hidden inactive objects during SUM REPACHK1','If error occurs','p. 24'],
+  ['538167','Troubleshooting','Report for inconsistencies with inactive objects','If error occurs','p. 24'],
+  ['2378526','Troubleshooting','/IWFND/I_MED_SRH table index issue (set non-unique temporarily)','If error occurs','p. 24'],
+  ['2924845','Post-Upgrade','S/4HANA 2020 - application specific notes in follow-on phase','Yes','p. 33'],
+  ['2912253','Post-Upgrade','S/4HANA 2020 FPS00: Additional Release Information','Yes (FPS00)','p. 33']
+];
+
+// ======================== INTERACTIVE SIMULATION STAGES ========================
+// Each stage represents a realistic milestone grouping of the 72 tasks so users learn hands-on without tedious 72 clicks.
+const STAGES = [
+  {
+    id: 'stage1',
+    phase: 'pre',
+    covers: ['PRE-01','PRE-02','PRE-03','PRE-04','PRE-05','PRE-06','PRE-07'],
+    sumPct: 0,
+    sysState: { text: 'SYSTEM: ONLINE (1909 SPS02)', cls: 'state-online' },
+    downtimeAdd: 0,
+    badge: 'PRE-01 → PRE-07',
+    title: 'Phase 1A: PAM, Simplification Item Checks & Mandatory Prep Notes',
+    desc: 'Before starting SUM, verify OS/DB compatibility in PAM, run /SDF/RC_START_CHECK for S/4HANA 2020, analyze custom code (ATC/SYCM), and apply prep + LOGS4H plug-in SAP Notes.',
+    hint: 'Workbook p.11: Red SI checks MUST be 0 before SUM starts. Also apply Notes 2672266, 2860461, and 2873078 to enable LOGS4H add-on uninstallation.',
+    screenTitle: 'SAP GUI — BES Client 100 | SE38: /SDF/RC_START_CHECK',
+    screenType: 'form',
+    fields: [
+      { label: 'Target Release', type: 'select', options: ['SAP S/4HANA 2020 (Initial Shipment Stack)', 'SAP S/4HANA 1909 FPS02'] , expected: 'SAP S/4HANA 2020 (Initial Shipment Stack)'},
+      { label: 'Apply LOGS4H Plug-in Notes (2672266, 2860461, 2873078)?', type: 'select', options: ['Yes - Applied in SNOTE', 'No - Skip for now'], expected: 'Yes - Applied in SNOTE' }
+    ],
+    terminal: `$ check_pam --source "S/4HANA 1909 SPS02" --target "S/4HANA 2020" --os "Linux x86_64" --db "HANA 2.0"\n[OK] OS/DB supported for target Kernel 7.81.\n\n[ABAP] Executing /SDF/RC_START_CHECK ...\n  Checked Items : 142 | Green: 138 | Yellow: 4 | Red (Blocking): 0\n[ABAP] ATC / SYCM Custom Code Analysis: Estimated 71 DDL adjustments needed.\n[SNOTE] Notes 2884313, 2943206, 2882379, 2924833, 2941945, 2952823 verified.`,
+    actionLabel: 'Verify SI Checks (0 Red) & Complete Prep Notes'
+  },
+  {
+    id: 'stage2',
+    phase: 'pre',
+    covers: ['PRE-08','PRE-09','PRE-10','PRE-11','PRE-12','PRE-13','PRE-14'],
+    sumPct: 0,
+    sysState: { text: 'SYSTEM: ONLINE (1909 SPS02)', cls: 'state-online' },
+    downtimeAdd: 0,
+    badge: 'PRE-08 → PRE-14',
+    title: 'Phase 1B: Backups, Credentials, System Hygiene & SDMI Pre-Check',
+    desc: 'Perform baseline OS (/usr/sap) + HANA DB backups, clear SM13 failed updates, check SE80 inactive objects, release open TRs (SE10), and confirm nZDM SDMI job status in SDM_MON.',
+    hint: 'PRE-14 (Note 2691264): If nZDM was used previously, SDM_USER must exist in all clients and job SAP_SDM_EXECUTOR_ONLINE_MIGR must have completed cleanly.',
+    screenTitle: 'SAP GUI & OS — Hygiene + Baseline Backup Verification',
+    screenType: 'terminalOnly',
+    terminal: `[SM13] Failed update requests : 0\n[SE80] Inactive objects check : Clean\n[SE10] Open modifiable TRs    : 0 (All released)\n[SDM_MON] SDM_USER in all clients: OK | SAP_SDM_EXECUTOR_ONLINE_MIGR: Finished (0 pending)\n\n$ tar -czf /backup/BES_usr_sap_pre.tar.gz /usr/sap/BES\n$ hdbsql -i 00 -u SYSTEM "BACKUP DATA FOR BES USING FILE ('/backup/BES_PRE_UPG')"\n[OK] Baseline HANA & OS backups completed.\n$ ls -la /media/S4HANA2020/ -> Ready for Maintenance Planner media.`,
+    actionLabel: 'Confirm Backups & System Hygiene Clean'
+  },
+  {
+    id: 'stage3',
+    phase: 'mp',
+    covers: ['MP-01','MP-02','MP-03','MP-04','MP-05','MP-06','MP-07','MP-08','MP-09','MP-10','MP-11'],
+    sumPct: 0,
+    sysState: { text: 'SYSTEM: ONLINE (1909 SPS02)', cls: 'state-online' },
+    downtimeAdd: 0,
+    badge: 'MP-01 → MP-11',
+    title: 'Phase 2: Maintenance Planner & Stack XML Generation',
+    desc: 'Calculate the target SAP S/4HANA 2020 software stack for system BES, choose to uninstall LOGS4H (UI Logging 1811), select Kernel 7.81 & SUM 2.0, and download the Stack XML + 102 archives.',
+    hint: 'MP-08 & PRE-10: Save MP_Stack_1001069447_20201116_.xml into the exact same directory (/media/S4HANA2020/) as the 102 .SAR files.',
+    screenTitle: 'SAP Maintenance Planner — Plan Change for BES',
+    screenType: 'form',
+    fields: [
+      { label: 'Add-on Decision: LOGS4H (UI Logging 1811)', type: 'select', options: ['Uninstall LOGS4H', 'Keep LOGS4H (Unsupported without upgrade)'], expected: 'Uninstall LOGS4H' },
+      { label: 'Download Target Directory', type: 'select', options: ['/media/S4HANA2020/ (Same as Stack XML)', '/tmp/other_dir/'], expected: '/media/S4HANA2020/ (Same as Stack XML)' }
+    ],
+    terminal: `[Maintenance Planner] System: BES (SAP S/4HANA 1909) -> Green LMDB/SLD sync\nTarget: SAP S/4HANA 2020 (Initial Shipment Stack) + Fiori FES 2020\nOS/DB Files: Kernel 7.81, APL 4, Host Agent 7.21, IGS 7.81, SUM 2.0 SP09\n-> Stack XML downloaded: MP_Stack_1001069447_20201116_.xml\n-> Pushed 102 objects to Download Basket | Plan PDF #1001069447 Complete\n$ sapdownloadmanager --dest /media/S4HANA2020/ -> 102/102 .SAR checksums verified.`,
+    actionLabel: 'Generate Stack XML & Download 102 Archives'
+  },
+  {
+    id: 'stage4',
+    phase: 'sum',
+    covers: ['SUM-01','SUM-02','SUM-03','SUM-04','SUM-05','SUM-06'],
+    sumPct: 3,
+    sysState: { text: 'SYSTEM: ONLINE | SUM SL UI ACTIVE', cls: 'state-online' },
+    downtimeAdd: 0,
+    badge: 'SUM-01 → SUM-06',
+    title: 'Phase 3 (Startup & Roadmap): Extract SUM 2.0 SP09 & Select nZDM',
+    desc: 'Extract SUM20SP09_1-80002456.SAR into /usr/sap/BES, register with SAP Host Agent, launch SL UI on port 1128, load the Stack XML, and pick the Downtime-optimized (nZDM) scenario.',
+    hint: 'SUM-02 must be executed as root: ./SUMSTART confighostagent from /usr/sap/BES/SUM/abap.',
+    screenTitle: 'Linux CLI & SUM SL UI — SELECT_ROADMAP',
+    screenType: 'form',
+    fields: [
+      { label: 'Scenario Strategy', type: 'select', options: ['Downtime-optimized (nZDM)', 'Standard Configuration'], expected: 'Downtime-optimized (nZDM)' },
+      { label: 'Stack Configuration XML', type: 'select', options: ['/media/S4HANA2020/MP_Stack_1001069447_20201116_.xml', '/usr/sap/BES/stack.xml'], expected: '/media/S4HANA2020/MP_Stack_1001069447_20201116_.xml' }
+    ],
+    terminal: `besadm@s4hana_BES_03:/usr/sap/BES$ SAPCAR -xvf /media/S4HANA2020/SUM20SP09_1-80002456.SAR\nroot@s4hana_BES_03:/usr/sap/BES/SUM/abap# ./SUMSTART confighostagent\n[OK] SL UI ready at http://s4hana_BES_03:1128/lmsl/sumabap/BES/doc/sluigui\n[SUM] CRL URL configured: https://tcs.mysap.com/crl/crlbag.p7s`,
+    actionLabel: 'Start SUM SL UI & Lock Roadmap'
+  },
+  {
+    id: 'stage5',
+    phase: 'sum',
+    covers: ['SUM-07','SUM-08','SUM-09','SUM-10','SUM-11'],
+    sumPct: 8,
+    sysState: { text: 'SYSTEM: ONLINE | EXTRACTION', cls: 'state-online' },
+    downtimeAdd: 0,
+    badge: 'SUM-07 → SUM-11',
+    title: 'Phase 3 (Extraction): Passwords, SPAM v76, IGS Watchdog & MCOD',
+    desc: 'During Extraction, SUM checks SPAM/SAINT and instance health. Two classic errors from your runbook occur here—resolve them to proceed!',
+    hint: 'Workbook p.14: SPAM unsigned manifest = SAP Note 2687814 (Action 3). IGS Watchdog GRAY/Stopped = SAP Note 1936475.',
+    screenTitle: 'SUM SL UI — Extraction (SPAMCHK_INI & IGS Watchdog)',
+    screenType: 'incident',
+    incident: {
+      title: 'SIMULATED INCIDENT #1 & #2 (SUM-08 & SUM-09)',
+      message: '1) SPAMCHK_INI halted: "No signed manifest existing for OCS Package" for SPAM v76.\n2) Instance check halted: "igswd_mt IGS Watchdog status is GRAY / Stopped".\nWhich resolution pair fixes both errors?',
+      options: [
+        { text: 'Apply SAP Note 2687814 (Action 3) for SPAM manifest & SAP Note 1936475 for IGS Watchdog, then repeat phase.', correct: true },
+        { text: 'Delete SPAM v76 from EPS/in and disable IGS in DEFAULT.PFL.', correct: false },
+        { text: 'Skip Extraction checks by editing CHECKS.LOG manually.', correct: false }
+      ]
+    },
+    terminal: `[PREP_EXTRACT/SUMASK] Credentials verified: DDIC(000), SYSTEM, SAPABAP1\n[SPAMCHK_INI] ERROR: No signed manifest existing for OCS Package (SPAM v76)\n[IGS_CHK] ERROR: igswd_mt IGS Watchdog GRAY Stopped\n--> Waiting for Basis resolution...`,
+    actionLabel: 'Complete Extraction & Review CHECKS.LOG'
+  },
+  {
+    id: 'stage6',
+    phase: 'sum',
+    covers: ['SUM-12','SUM-13','SUM-14','SUM-15','SUM-16','SUM-17','SUM-18','SUM-19','SUM-20','SUM-21','SUM-22','SUM-23'],
+    sumPct: 16,
+    sysState: { text: 'SYSTEM: ONLINE | SHADOW 06 CREATED', cls: 'state-online' },
+    downtimeAdd: 0,
+    badge: 'SUM-12 → SUM-23',
+    title: 'Phase 3 (Configuration & Checks): Parallel Tuning, LOGS4H & Shadow 06',
+    desc: 'Tune uptime/downtime parallel processes, confirm SDMI technical user creation (Note 2664638), acknowledge LOGS4H 100 uninstallation (Note 2860461), and configure Shadow Instance 06.',
+    hint: 'Workbook p.16: ABAP 15/15, SQL 8/12, R3trans 10/10, R3load 20/40. Shadow Instance = 06 (do not reuse old profiles).',
+    screenTitle: 'SUM SL UI — INITSUBST & INITSHD Configuration',
+    screenType: 'form',
+    fields: [
+      { label: 'Shadow Instance Number (INITSHD)', type: 'select', options: ['06 (Unused instance, Reuse profile: No)', '00 (Primary instance)'], expected: '06 (Unused instance, Reuse profile: No)' },
+      { label: 'SDMI Users & LOGS4H 100 Uninstall', type: 'select', options: ['Allow SDMI Users (2664638) & Confirm LOGS4H Note (2860461)', 'Decline SDMI Users'], expected: 'Allow SDMI Users (2664638) & Confirm LOGS4H Note (2860461)' }
+    ],
+    terminal: `[INITSUBST] Processes: ABAP=15/15 | SQL=8/12 | R3trans=10/10 | R3load=20/40\n[Batch Host] s4hana_BES_03 (20 batch) | SGEN: Manual post-upgrade\n[SAVE_VAR_CHK] Auto save/restore variants enabled (Note 1696821)\n[LANG_SELECT] EN, DE verified | [BIND_PATCH] SAP_BASIS 755, SAP_UI 755\n[CHECKS] SPAU_FILL_LEVEL_DEC reviewed -> Progress: 16% Complete.`,
+    actionLabel: 'Save Configuration & Pass Checks (16%)'
+  },
+  {
+    id: 'stage7',
+    phase: 'sum',
+    covers: ['SUM-24','SUM-25'],
+    sumPct: 21,
+    sysState: { text: 'SYSTEM: ONLINE | PREPROCESSING', cls: 'state-online' },
+    downtimeAdd: 0,
+    badge: 'SUM-24 → SUM-25',
+    title: 'Phase 3 (Preprocessing A): Inactive Objects & EU_IMPORT_ALL Index Issue',
+    desc: 'SUM hits inactive customer objects (ZCL_TEST*) in REPACHK1, then encounters a unique index failure on /IWFND/I_MED_SRH~~1 while running 1,283 EU_IMPORT_ALL processes.',
+    hint: 'Workbook p.24: Use SE80 (Notes 538567/538167) for inactive objects, and SAP Note 2378526 to temporarily set /IWFND/I_MED_SRH~~1 to non-unique (revert in Post-Upgrade!).',
+    screenTitle: 'SUM SL UI — MAIN_INIT/REPACHK1 & EU_IMPORT_ALL',
+    screenType: 'incident',
+    incident: {
+      title: 'SIMULATED INCIDENT #3 & #4 (SUM-24 & SUM-25)',
+      message: '1) REPACHK1 found inactive object ZCL_TEST*.\n2) EU_IMPORT_ALL failed with duplicate key on index /IWFND/I_MED_SRH~~1.\nHow do you resolve this safely?',
+      options: [
+        { text: 'Activate/remove ZCL_TEST* in SE80 (release TR), and apply Note 2378526 to set /IWFND/I_MED_SRH~~1 temporarily non-unique (remembering to revert post-upgrade).', correct: true },
+        { text: 'Drop table /IWFND/I_MED_SRH completely in HANA Studio.', correct: false },
+        { text: 'Force-ignore REPACHK1 without activating objects.', correct: false }
+      ]
+    },
+    terminal: `[REPACHK1] Inactive object detected: ZCL_TEST_DEMO\n[EU_IMPORT_ALL] 1283 processes running...\nERROR: Unique index constraint violated on /IWFND/I_MED_SRH~~1`,
+    actionLabel: 'Continue Preprocessing After Fixes'
+  },
+  {
+    id: 'stage8',
+    phase: 'sum',
+    covers: ['SUM-26','SUM-27','SUM-28'],
+    sumPct: 48,
+    sysState: { text: 'CODE FREEZE | SHADOW 06 SPDD', cls: 'state-freeze' },
+    downtimeAdd: 0,
+    badge: 'SUM-26 → SUM-28',
+    title: 'Phase 3 (Preprocessing B): Code Freeze, Shadow SPDD & 71 DDL Errors',
+    desc: 'Lock the development environment in REPACHK2 (23%), execute SPDD on Shadow Instance 06, and resolve 71 custom DDL source (ZZ1_*) activation errors in MAIN_SHDRUN/ACT_UPG.',
+    hint: 'Workbook SUM-27/28: SPDD runs on Shadow Instance 06 (not 00). Fix ZZ1_* DDL errors in ACTUPG.ELG with ABAP devs and repeat ACT_UPG.',
+    screenTitle: 'Shadow Instance 06 — SPDD & ACTUPG.ELG',
+    screenType: 'incident',
+    incident: {
+      title: 'SIMULATED INCIDENT #5 (SUM-28 — MAIN_SHDRUN/ACT_UPG)',
+      message: 'After completing SPDD on Shadow Instance 06, ACTUPG.ELG reports 71 DDL Source activation errors on custom objects (ZZ1_*). What is the correct procedure?',
+      options: [
+        { text: 'Log onto Shadow Instance 06 with ABAP team, fix the 71 ZZ1_* DDL source incompatibilities, and repeat phase MAIN_SHDRUN/ACT_UPG.', correct: true },
+        { text: 'Run SPAU on the main instance right now.', correct: false },
+        { text: 'Accept the 71 errors and skip Dictionary activation.', correct: false }
+      ]
+    },
+    terminal: `[REPACHK2] Development environment LOCKED (23% complete).\n[ACT_UPG] Shadow Instance 06: SPDD adjustments confirmed (RSUPG_SPDD_RESET_CANDIDATES).\n[MAIN_SHDRUN/ACT_UPG] ACTUPG.ELG -> 71 DDL Source errors (ZZ1_*).`,
+    actionLabel: 'Complete Shadow Activation'
+  },
+  {
+    id: 'stage9',
+    phase: 'sum',
+    covers: ['SUM-29','SUM-30'],
+    sumPct: 63,
+    sysState: { text: 'PRE-DOWNTIME DRAIN & BACKUP', cls: 'state-freeze' },
+    downtimeAdd: 0,
+    badge: 'SUM-29 → SUM-30',
+    title: 'Phase 3 (Pre-Downtime): nZDM Change Replay & Mandatory Backup',
+    desc: 'Stop business users and batch jobs, wait for Change Recording & Replay (99%: 3.1M recorded, 11.0k pending) to drain, then take the mandatory full DB + SUM directory backup before entering Execution.',
+    hint: 'SUM-30: Never confirm DOWNCONF_DTTRANS_BCK until both the HANA DB backup and upgrade directory backup are finished.',
+    screenTitle: 'nZDM Change Recording & Replay Control Center',
+    screenType: 'form',
+    fields: [
+      { label: 'nZDM Replication Status (3.1M recorded)', type: 'select', options: ['Wait until pending (11.0k) reaches 0 (100%)', 'Force downtime immediately with 11.0k pending'], expected: 'Wait until pending (11.0k) reaches 0 (100%)' },
+      { label: 'DOWNCONF_DTTRANS_BCK Backup Confirmation', type: 'select', options: ['Full HANA DB + SUM directory backup completed', 'Skip backup to save time'], expected: 'Full HANA DB + SUM directory backup completed' }
+    ],
+    terminal: `[DOWNCONF_DTTRANS] Users logged out | Batch jobs suspended | PAS isolated\n[nZDM Replay] 99% (3,100,000 recorded / 11,000 pending) -> Draining -> 100% (0 pending)\n[DOWNCONF_DTTRANS_BCK] System stopped. Full HANA DB + /usr/sap/BES/SUM backup taken.`,
+    actionLabel: 'Enter Technical Downtime (Execution)'
+  },
+  {
+    id: 'stage10',
+    phase: 'sum',
+    covers: ['SUM-31','SUM-32','SUM-33'],
+    sumPct: 89,
+    sysState: { text: 'TECHNICAL DOWNTIME (EXECUTION)', cls: 'state-downtime' },
+    downtimeAdd: 145,
+    badge: 'SUM-31 → SUM-33',
+    title: 'Phase 3 (Execution / Downtime): Kernel Switch, Profile rc=99 & UPCONF',
+    desc: 'During Execution (63% → 89%), SUM swaps shadow tables, activates Kernel 7.81, and runs REFRESH_PROFILES—where PFL_UPLOAD_TO_DB fails with rc=99.',
+    hint: 'Workbook SUM-32: Remove invalid characters manually from the profile files on OS and repeat REFRESH_PROFILES.',
+    screenTitle: 'SUM SL UI — Execution (STARTSAP_PUPG & REFRESH_PROFILES)',
+    screenType: 'incident',
+    incident: {
+      title: 'SIMULATED INCIDENT #6 (SUM-32 — REFRESH_PROFILES)',
+      message: 'DB backup taken after log mode re-enabled (STARTSAP_PUPG). Now PFL_UPLOAD_TO_DB failed with return code rc=99! How do you recover?',
+      options: [
+        { text: 'Inspect /usr/sap/BES/SYS/profile/* on OS, manually remove invalid characters from the profile files, and repeat REFRESH_PROFILES.', correct: true },
+        { text: 'Restore the entire system back to S/4HANA 1909 immediately.', correct: false },
+        { text: 'Reinstall SAP Host Agent.', correct: false }
+      ]
+    },
+    terminal: `[STARTSAP_PUPG] Shadow switch complete (63% -> 89%) | Log mode re-enabled -> Backup OK\n[REFRESH_PROFILES] PFL_UPLOAD_TO_DB exited with rc=99 (Invalid character in profile)\n--> Waiting for OS profile cleanup...`,
+    actionLabel: 'Complete UPCONF (End Technical Downtime)'
+  },
+  {
+    id: 'stage11',
+    phase: 'sum',
+    covers: ['SUM-34','SUM-35','SUM-36'],
+    sumPct: 100,
+    sysState: { text: 'UPGRADED: S/4HANA 2020 (POST-SUM)', cls: 'state-upgraded' },
+    downtimeAdd: 25,
+    badge: 'SUM-34 → SUM-36',
+    title: 'Phase 3 (Postprocessing): SPAU (250 Objects), UPGANA.XML & Cleanup',
+    desc: 'Technical downtime is over! Run SPAU & SPAU_ENH on the upgraded 2020 system (250 objects, recorded in umodauto.lst), finish cleanup, and capture UPGANA.XML.',
+    hint: 'SUM-36: Archive /usr/sap/BES/SUM/abap/doc/analysis/UPGANA.XML before clicking Cleanup.',
+    screenTitle: 'SAP GUI & SUM SL UI — SPAUINFO & EXIT/Cleanup',
+    screenType: 'terminalOnly',
+    terminal: `[UPCONF] Technical downtime finished! System BES unlocked on S/4HANA 2020 (Kernel 7.81).\n[SPAUINFO] SPAU & SPAU_ENH: 250 modified objects adjusted -> /usr/sap/BES/abap/bin/umodauto.lst\n[REQ_UP_FINAL] Confirmed no customer transport imports running (95% -> 98%).\n[EXIT] Downtime report captured: /usr/sap/BES/SUM/abap/doc/analysis/UPGANA.XML\n[SUM] Cleanup complete -> 100% DONE!`,
+    actionLabel: 'Finish SUM (100%) & Move to Post-Upgrade'
+  },
+  {
+    id: 'stage12',
+    phase: 'post',
+    covers: ['POST-01','POST-02','POST-03','POST-04','POST-05','POST-06','POST-07','POST-08','POST-09','POST-10','POST-11'],
+    sumPct: 100,
+    sysState: { text: 'LIVE: S/4HANA 2020 READY', cls: 'state-upgraded' },
+    downtimeAdd: 0,
+    badge: 'POST-01 → POST-11',
+    title: 'Phase 4: Follow-On Notes, Revert Index, Fiori Caches, SU25, SDMI & SGEN',
+    desc: 'Complete mandatory post-upgrade activities: revert /IWFND/I_MED_SRH~~1 back to UNIQUE, run Fiori cache/index reports, run SU25 + PFCG review, release jobs (BTCTRNS2), verify SDMI, and run SGEN.',
+    hint: 'POST-03 is critical if you modified the index in SUM-25! Also verify SAP_SDM_EXECUTOR_ONLINE_MIGR in SDM_MON after BTCTRNS2.',
+    screenTitle: 'Post-Upgrade Checklist Verification (BES 2020)',
+    screenType: 'form',
+    fields: [
+      { label: 'Index /IWFND/I_MED_SRH~~1 Action (Note 2378526)', type: 'select', options: ['Revert index back to UNIQUE in HANA', 'Leave non-unique'], expected: 'Revert index back to UNIQUE in HANA' },
+      { label: 'Fiori, Security & Batch Jobs', type: 'select', options: ['Run 4 Fiori reports, SU25, BTCTRNS2, SDM_MON & manual SGEN', 'Skip Fiori caches & SU25'], expected: 'Run 4 Fiori reports, SU25, BTCTRNS2, SDM_MON & manual SGEN' }
+    ],
+    terminal: `[SNOTE] Applied follow-on Notes 2924845 & 2912253 (FPS00)\n[HANA SQL] ALTER INDEX /IWFND/I_MED_SRH~~1 REVERTED TO UNIQUE (Note 2378526)\n[FIORI] Executed: /UI5/APP_INDEX_CALCULATE, /UI2/GET_APP_DESCR_REMOTE,\n                  /UI2/CHIP_SYNCHRONIZE_CACHE, /UI2/DELETE_CACHE_AFTER_IMP\n[SEC] SU25 (SU22->SU24) & PFCG SI List review complete\n[JOBS] BTCTRNS2 released suspended jobs | SDM_MON: SAP_SDM_EXECUTOR_ONLINE_MIGR ACTIVE\n[SGEN] ABAP Load Generation completed | UPGANA.XML archived.`,
+    actionLabel: 'Complete Upgrade & Certify BES 2020!'
+  }
+];
+
+// ======================== STATE MANAGEMENT ========================
+let state = {
+  stageIdx: 0,
+  completedTasks: new Set(),
+  solvedIncidents: new Set(),
+  guidedMode: true,
+  downtimeMins: 0,
+  finished: false,
+  incidentResolvedForCurrent: false,
+  logs: []
+};
+
+function addLog(msg, type = 'info') {
+  const ts = new Date().toLocaleTimeString();
+  state.logs.push({ ts, msg, type });
+  renderLogs();
+}
+
+function renderLogs() {
+  const el = document.getElementById('logPanel');
+  el.innerHTML = state.logs.map(l =>
+    `<div class="log-line"><span style="color:#64748b">[${l.ts}]</span> <span class="log-${l.type}">${l.msg}</span></div>`
+  ).join('');
+  el.scrollTop = el.scrollHeight;
+}
+
+function toggleMode() {
+  state.guidedMode = !state.guidedMode;
+  document.getElementById('modeBtn').textContent = state.guidedMode ? 'Mode: Guided Learning' : 'Mode: Challenge (No Hints)';
+  renderSimulator();
+}
+
+function resetSim() {
+  state = {
+    stageIdx: 0,
+    completedTasks: new Set(),
+    solvedIncidents: new Set(),
+    guidedMode: state.guidedMode,
+    downtimeMins: 0,
+    finished: false,
+    incidentResolvedForCurrent: false,
+    logs: []
+  };
+  addLog('Simulation initialized: System BES on SAP S/4HANA 1909 SPS02 -> Target 2020 ISS.', 'info');
+  renderAll();
+}
+
+function jumpToPhase(phaseId) {
+  const idx = STAGES.findIndex(s => s.phase === phaseId);
+  if (idx === -1) return;
+  // Mark prior stages as complete so user can explore freely
+  state.completedTasks.clear();
+  state.solvedIncidents.clear();
+  state.downtimeMins = 0;
+  for (let i = 0; i < idx; i++) {
+    STAGES[i].covers.forEach(t => state.completedTasks.add(t));
+    if (STAGES[i].incident) state.solvedIncidents.add(STAGES[i].id);
+    state.downtimeMins += STAGES[i].downtimeAdd;
+  }
+  state.stageIdx = idx;
+  state.finished = false;
+  state.incidentResolvedForCurrent = false;
+  addLog(`Jumped to ${PHASES.find(p=>p.id===phaseId).name}. Prior tasks marked completed for practice.`, 'warn');
+  renderAll();
+}
+
+function switchTab(tab, btn) {
+  ['sim','tasks','notes'].forEach(t => {
+    document.getElementById('tab-' + t).style.display = (t === tab) ? 'block' : 'none';
+  });
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+}
+
+// ======================== RENDERING ========================
+function renderSidebarAndKPIs() {
+  const currentStage = STAGES[Math.min(state.stageIdx, STAGES.length - 1)];
+  const totalDone = state.completedTasks.size;
+  const pct = Math.round((totalDone / ALL_TASKS.length) * 100);
+
+  document.getElementById('overallPct').textContent = pct + '%';
+  document.getElementById('kpiTasks').textContent = `${totalDone} / ${ALL_TASKS.length}`;
+  document.getElementById('kpiSum').textContent = (state.finished ? 100 : currentStage.sumPct) + '%';
+  document.getElementById('kpiIncidents').textContent = `${state.solvedIncidents.size} / 6`;
+
+  const hrs = Math.floor(state.downtimeMins / 60);
+  const mins = state.downtimeMins % 60;
+  document.getElementById('kpiDowntime').textContent = `${hrs}h ${String(mins).padStart(2,'0')}m`;
+
+  const badge = document.getElementById('sysStateBadge');
+  badge.textContent = state.finished ? 'UPGRADE COMPLETE: S/4HANA 2020 LIVE' : currentStage.sysState.text;
+  badge.className = 'badge ' + (state.finished ? 'state-upgraded' : currentStage.sysState.cls);
+
+  const phaseHtml = PHASES.map(p => {
+    const pDone = ALL_TASKS.filter(t => t.phase === p.id && state.completedTasks.has(t.id)).length;
+    const pPct = Math.round((pDone / p.total) * 100);
+    const isActive = !state.finished && currentStage.phase === p.id;
+    return `
+      <div class="phase-item ${isActive ? 'active' : ''}" onclick="jumpToPhase('${p.id}')" title="Click to jump to this phase">
+        <div class="phase-title">
+          <span>${p.name}</span>
+          <span>${pDone}/${p.total}</span>
+        </div>
+        <div class="phase-meta">
+          <span>${pPct === 100 ? 'Completed' : (isActive ? 'In Progress' : 'Not Started')}</span>
+          <span>${pPct}%</span>
+        </div>
+        <div class="progress-bar"><div class="progress-fill ${pPct===100?'done':''}" style="width:${pPct}%"></div></div>
+      </div>`;
+  }).join('');
+  document.getElementById('phaseList').innerHTML = phaseHtml;
+}
+
+function renderTasksTable() {
+  const currentCovers = state.finished ? [] : STAGES[state.stageIdx].covers;
+  document.getElementById('allTasksBody').innerHTML = ALL_TASKS.map(t => {
+    const done = state.completedTasks.has(t.id);
+    const curr = !done && currentCovers.includes(t.id);
+    const pill = done ? '<span class="pill pill-done">Completed</span>'
+               : curr ? '<span class="pill pill-curr">Active Step</span>'
+                      : '<span class="pill pill-todo">Not Started</span>';
+    return `<tr><td><strong>${t.id}</strong></td><td>${t.phase.toUpperCase()}</td><td>${t.title}</td><td><code>${t.ref}</code></td><td>${pill}</td></tr>`;
+  }).join('');
+}
+
+function renderNotesTable() {
+  document.getElementById('notesBody').innerHTML = SAP_NOTES.map(n =>
+    `<tr><td><strong>${n[0]}</strong></td><td>${n[1]}</td><td>${n[2]}</td><td>${n[3]}</td><td>${n[4]}</td></tr>`
+  ).join('');
+}
+
+function renderSimulator() {
+  const container = document.getElementById('simContent');
+  if (state.finished) {
+    container.innerHTML = `
+      <div style="text-align:center;padding:28px 16px;">
+        <div style="font-size:2.4rem;">🎉</div>
+        <h2 style="color:var(--ok);margin:8px 0;">SAP S/4HANA 2020 Upgrade Completed!</h2>
+        <p style="max-width:650px;margin:0 auto 18px;color:var(--muted);">
+          You have successfully walked through all <strong>72 runbook tasks</strong>, configured <strong>SUM 2.0 SP09 (nZDM)</strong> with Shadow Instance <strong>06</strong>,
+          solved all <strong>6 simulated production incidents</strong>, reverted <code>/IWFND/I_MED_SRH~~1</code>, and verified Fiori, SU25, SDMI &amp; SGEN.
+        </p>
+        <div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap;">
+          <button class="btn-primary" onclick="resetSim()">Run Simulation Again</button>
+          <button class="btn-secondary" onclick="switchTab('tasks', document.querySelectorAll('.tab-btn')[1])">Review All 72 Completed Tasks</button>
+        </div>
+      </div>`;
+    return;
+  }
+
+  const st = STAGES[state.stageIdx];
+  const phaseObj = PHASES.find(p => p.id === st.phase);
+  let html = `
+    <div class="step-banner">
+      <span class="step-id">${st.badge}</span>
+      <span class="step-phase-tag">${phaseObj.name}</span>
+      <div class="step-title">${st.title}</div>
+      <p class="step-desc">${st.desc}</p>
+    </div>`;
+
+  if (state.guidedMode) {
+    html += `<div class="hint-box"><strong>Workbook Guidance:</strong> ${st.hint}</div>`;
+  }
+
+  html += `
+    <div class="sim-box">
+      <div class="sim-box-head">
+        <span>${st.screenTitle}</span>
+        <span>Stage ${state.stageIdx + 1} of ${STAGES.length}</span>
+      </div>`;
+
+  if (st.screenType === 'form') {
+    html += `<div class="sap-screen"><div class="form-grid">` +
+      st.fields.map((f, i) => `
+        <div class="field">
+          <label>${f.label}</label>
+          <select id="field_${i}">
+            ${f.options.map(o => `<option value="${o}">${o}</option>`).join('')}
+          </select>
+        </div>`).join('') +
+      `</div></div>`;
+  }
+
+  html += `<div class="terminal">${st.terminal}</div></div>`;
+
+  if (st.screenType === 'incident') {
+    const inc = st.incident;
+    html += `
+      <div class="incident-box">
+        <h4>⚠ ${inc.title}</h4>
+        <div style="font-size:0.84rem;white-space:pre-line;margin-bottom:8px;">${inc.message}</div>
+        <div id="incidentOptions">
+          ${inc.options.map((o, idx) =>
+            `<button class="option-btn" onclick="checkIncident(${idx}, ${o.correct}, this)">${o.text}</button>`
+          ).join('')}
+        </div>
+        <div id="incidentFeedback"></div>
+      </div>`;
+  }
+
+  html += `<div id="stageFeedback"></div>`;
+
+  const canProceed = (st.screenType !== 'incident') || state.incidentResolvedForCurrent;
+  html += `
+    <div class="actions-bar">
+      <button class="btn-secondary" onclick="prevStage()" ${state.stageIdx === 0 ? 'disabled' : ''}>← Previous Stage</button>
+      <div style="font-size:0.78rem;color:var(--muted);">Covers: <strong>${st.covers.join(', ')}</strong></div>
+      <button id="nextBtn" class="btn-primary" onclick="completeStage()" ${canProceed ? '' : 'disabled'}>${st.actionLabel} →</button>
+    </div>`;
+
+  container.innerHTML = html;
+}
+
+function checkIncident(idx, isCorrect, btnEl) {
+  const fb = document.getElementById('incidentFeedback');
+  const st = STAGES[state.stageIdx];
+  document.querySelectorAll('#incidentOptions .option-btn').forEach(b => b.classList.remove('wrong','correct'));
+  if (isCorrect) {
+    btnEl.classList.add('correct');
+    fb.innerHTML = `<div class="feedback-ok">Correct! Resolution applied cleanly and logged to CHECKS.LOG. You may now proceed.</div>`;
+    state.incidentResolvedForCurrent = true;
+    state.solvedIncidents.add(st.id);
+    document.getElementById('nextBtn').disabled = false;
+    addLog(`[RESOLVED] ${st.incident.title}: ${btnEl.textContent}`, 'ok');
+    renderSidebarAndKPIs();
+  } else {
+    btnEl.classList.add('wrong');
+    fb.innerHTML = `<div class="feedback-err">Incorrect action — this would halt or corrupt the upgrade. Check the SAP Notes / Workbook guidance and try again.</div>`;
+    addLog(`[REJECTED] Incorrect troubleshooting attempt in ${st.badge}.`, 'err');
+  }
+}
+
+function completeStage() {
+  const st = STAGES[state.stageIdx];
+  const fb = document.getElementById('stageFeedback');
+  if (st.screenType === 'form') {
+    for (let i = 0; i < st.fields.length; i++) {
+      const val = document.getElementById('field_' + i).value;
+      if (val !== st.fields[i].expected) {
+        fb.innerHTML = `<div class="feedback-err">Parameter check failed on "${st.fields[i].label}". Expected: "${st.fields[i].expected}".</div>`;
+        addLog(`[VALIDATION ERROR] ${st.badge}: Invalid choice "${val}" for ${st.fields[i].label}`, 'err');
+        return;
+      }
+    }
+  }
+
+  st.covers.forEach(t => state.completedTasks.add(t));
+  state.downtimeMins += st.downtimeAdd;
+  addLog(`[COMPLETE] ${st.badge} (${st.title}) finished. Tasks completed: ${state.completedTasks.size}/72.`, 'ok');
+
+  if (state.stageIdx < STAGES.length - 1) {
+    state.stageIdx++;
+    state.incidentResolvedForCurrent = false;
+  } else {
+    state.finished = true;
+    addLog('*** SAP S/4HANA 2020 UPGRADE CERTIFIED COMPLETE (100%) ***', 'ok');
+  }
+  renderAll();
+}
+
+function prevStage() {
+  if (state.stageIdx > 0) {
+    state.stageIdx--;
+    state.incidentResolvedForCurrent = state.solvedIncidents.has(STAGES[state.stageIdx].id);
+    renderAll();
+  }
+}
+
+function renderAll() {
+  renderSidebarAndKPIs();
+  renderSimulator();
+  renderTasksTable();
+  renderNotesTable();
+}
+
+// Initialize
+resetSim();
+</script>
+</body>
+</html>
